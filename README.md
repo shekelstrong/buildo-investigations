@@ -1,66 +1,90 @@
 # Buildo Investigations
 
-**B2B SaaS-платформа для OSINT-расследований и due diligence на территории РФ.**
+B2B SaaS for OSINT investigations and due diligence in Russia. REST API + Telegram Mini App.
 
-Ядро: [Flowsint](https://github.com/reconurge/flowsint) (графовая OSINT-платформа, Apache 2.0). Что добавляем мы:
+- **Stack:** FastAPI + Neo4j + Redis + httpx + BeautifulSoup
+- **Repo:** `shekelstrong/buildo-investigations`
+- **License:** AGPL-3.0 (SaaS: commercial)
 
-- **Российские коннекторы**: ФНС ЕГРЮЛ/ЕГРИП, ФССП, ФТС, ГАС «Правосудие», Kad.Arbitr, Реестр МСП
-- **Соцсети**: ВКонтакте, Telegram, Одноклассники, Авито
-- **REST API + SDK** для интеграции в ваш B2B-процесс
-- **Mini App** (Telegram) для быстрых проверок физлиц
-- **Коробка** (on-premise) для банков и страховых
-- **Аудит + логирование** для compliance
+## What it does
 
-## Что в репо (статус 2026-06-17)
+Lookup Russian entities (INN, OGRN, full name, phone, email) across:
 
-```
-buildo-investigations/
-├── README.md                          ← вы здесь
-├── docs/
-│   ├── 00-product-vision.md           ← зачем, для кого, как монетизируем
-│   ├── 01-architecture.md             ← что берём из flowsint, что пишем своё
-│   ├── 02-russian-connectors.md       ← список + API endpoints каждого
-│   ├── 03-api-spec.md                 ← REST API спецификация
-│   ├── 04-pricing-and-gtm.md          ← ценообразование, GTM-стратегия
-│   ├── 05-mvp-roadmap.md              ← что делаем в первые 90 дней
-│   └── 06-floysint-integration.md     ← как подключаем upstream
-├── src/
-│   ├── connectors/                    ← модули для каждого источника данных
-│   │   ├── egrul/                     ← ФНС (компании, ИНН, ОГРН)
-│   │   ├── fssp/                      ← ФССП (исполнительные производства)
-│   │   ├── vk/                        ← ВКонтакте (профили, группы)
-│   │   ├── telegram/                  ← Telegram (публичные каналы, посты)
-│   │   └── avito/                     ← Авито (объявления, продавцы)
-│   ├── api/                           ← FastAPI сервис-обёртка
-│   ├── graph/                         ← обёртки вокруг flowsint-core
-│   └── billing/                       ← ЮKassa, тарифы, квоты
-├── tests/
-└── docker-compose.yml                 ← dev-окружение
+- **ФНС ЕГРЮЛ/ЕГРИП** (egrul.nalog.ru)
+- **ФССП** (fssp.gov.ru) — court orders
+- **ВКонтакте** (vk.com) — profiles, groups
+- **Telegram** (t.me) — public channels
+- **Авито** — listings, sellers
+
+Returns a graph (entities + relations) and a risk score 0..1 with explanations.
+
+## Run locally
+
+```bash
+git clone https://github.com/shekelstrong/buildo-investigations
+cd buildo-investigations
+python -m venv .venv && source .venv/bin/activate
+pip install -e ".[dev]"
+cp .env.example .env
+# edit .env, set NEO4J_PASSWORD and BUILDO_INV_DEV_KEY
+uvicorn api.main:app --reload --app-dir src
 ```
 
-## MVP (3 месяца → 1-2 платящих клиента)
+Open http://localhost:8000/docs for the OpenAPI explorer.
 
-1. **Неделя 1-2**: ядро — `connectors/egrul` + `connectors/vk` + `connectors/telegram`
-2. **Неделя 3-4**: REST API с 3 основными эндпоинтами: `/api/v1/lookup`, `/api/v1/graph`, `/api/v1/audit`
-3. **Неделя 5-6**: Mini App (Telegram) — ввод ИНН/email/телефона → отчёт с графом
-4. **Неделя 7-8**: pricing + ЮKassa + Telegram Stars
-5. **Неделя 9-12**: GTM — 50 исходящих на коллекторов, антифрод-отделы, HR-агентства
+## Deploy to VPS (108.165.164.85)
 
-## Что берём из flowsint
+```bash
+# On VPS
+mkdir -p ~/projects/buildo-investigations
+cd ~/projects/buildo-investigations
+git clone https://github.com/shekelstrong/buildo-investigations.git .
+docker compose up -d --build
+```
 
-| Из flowsint | Используем как | Своё поверх |
+## Deploy via CI/CD
+
+Already wired. Push to `main` → GitHub Actions → SSH to VPS → `git pull && docker compose up -d --build`.
+
+Required GitHub Secrets (set once in repo Settings → Secrets):
+
+| Secret | Value |
+|---|---|
+| `VPS_HOST` | `108.165.164.85` |
+| `VPS_USER` | `root` |
+| `VPS_SSH_KEY` | (private SSH key) |
+| `VPS_DEPLOY_DIR` | `/root/projects/buildo-investigations` |
+
+## Endpoints
+
+| Method | Path | What |
 |---|---|---|
-| `flowsint-core` (Neo4j-граф) | Storage layer | Свой слой кеша + авто-merge сущностей |
-| `flowsint-api` (FastAPI) | Auth + CRUD | Свой billing + quotas + audit log |
-| `flowsint-app` (React/Vite) | Admin panel | Mini App + embed widget |
-| `flowsint-enrichers` | Plugin-система | Российские коннекторы (ФНС, ФССП, …) |
+| `GET` | `/health` | Liveness |
+| `GET` | `/api/v1/usage` | Tenant quota |
+| `POST` | `/api/v1/lookup` | Multi-source entity lookup |
+| `POST` | `/api/v1/lookup/egrul?inn=...` | Direct ЕГРЮЛ lookup |
+| `GET` | `/api/v1/graph/{value}?depth=2` | Graph around entity |
+| `POST` | `/api/v1/audit` | Full audit + risk score |
 
-## Связанные ссылки
+Auth: `X-API-Key: <your-key>` header.
 
-- **Upstream**: https://github.com/reconurge/flowsint (Apache 2.0, 6.8k ⭐)
-- **Продуктовая стратегия**: https://github.com/shekelstrong/nemo-team-docs/tree/main/Проекты/Buildo-Investigations
-- **Telegram-канал**: TODO после MVP
+## Tests
+
+```bash
+pytest -q
+```
+
+16 tests covering EGRUL connector + risk scoring + API.
+
+## Pricing
+
+| Tier | Price | Quota |
+|---|---|---|
+| Free | $0 | 10 checks/month |
+| Старт | 5 000 ₽/мес | 500 checks |
+| Бизнес | 20 000 ₽/мес | 5 000 checks |
+| Корпоративный | 50 000 ₽/мес | unlimited |
 
 ## License
 
-AGPL-3.0 для коробочной версии. SaaS-версия — коммерческая лицензия.
+AGPL-3.0 for self-hosted. Commercial license for SaaS.
